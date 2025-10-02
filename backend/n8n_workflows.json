@@ -1,0 +1,248 @@
+{
+  "name": "Court Case Tracker - WhatsApp Drive Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "court-reminder",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-court-reminder",
+      "name": "Court Hearing Reminder Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "court-hearing-reminder"
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $json.phone_number }}",
+        "text": "🏛️ Court Hearing Reminder\n\nCase: {{ $json.case_number }}\nDate: {{ $json.hearing_date }}\nTime: {{ $json.hearing_time }}\nCourt: {{ $json.court_name }}\n\nPlease ensure you have all necessary documents ready."
+      },
+      "id": "whatsapp-reminder",
+      "name": "Send WhatsApp Reminder",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Reminder sent successfully"
+      },
+      "id": "response-success",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "document-backup",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-document-backup",
+      "name": "Document Backup Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 500],
+      "webhookId": "document-backup"
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "folderId": "={{ $json.folder_id }}",
+        "fileName": "={{ $json.file_name }}",
+        "fileContent": "={{ $json.file_content }}"
+      },
+      "id": "google-drive-upload",
+      "name": "Upload to Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [460, 500]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"success\",\n  \"message\": \"Document backed up to Google Drive\",\n  \"file_id\": \"={{ $json.id }}\"\n}"
+      },
+      "id": "response-backup",
+      "name": "Backup Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [680, 500]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "causelist-notification",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-causelist",
+      "name": "Cause List Notification Webhook", 
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 700],
+      "webhookId": "causelist-notification"
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $json.phone_number }}",
+        "text": "📋 Daily Cause List Update\n\nDate: {{ $json.date }}\nCourt: {{ $json.court_name }}\n\n{{ $json.message }}\n\nTotal cases listed: {{ $json.total_cases }}"
+      },
+      "id": "whatsapp-causelist",
+      "name": "Send Cause List Notification",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [460, 700]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Cause list notification sent"
+      },
+      "id": "response-causelist",
+      "name": "Cause List Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [680, 700]
+    },
+    {
+      "parameters": {
+        "cronExpression": "0 6 * * *"
+      },
+      "id": "daily-trigger",
+      "name": "Daily Trigger (6 AM)",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [240, 100]
+    },
+    {
+      "parameters": {
+        "url": "http://localhost:8000/api/court/fetch-causelist",
+        "sendQuery": false,
+        "sendHeaders": false,
+        "sendBody": true,
+        "contentType": "json",
+        "body": "{\n  \"court_type\": \"high_court\",\n  \"date\": \"{{ new Date().toISOString().split('T')[0] }}\"\n}",
+        "options": {}
+      },
+      "id": "fetch-causelist",
+      "name": "Fetch Daily Cause List",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [460, 100]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "user_phone_number_here",
+        "text": "🌅 Good morning! Today's cause list has been updated.\n\nTotal cases: {{ $json.total_cases }}\n\nCheck the app for details or reply with your case number to search."
+      },
+      "id": "morning-update",
+      "name": "Send Morning Update",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [680, 100]
+    }
+  ],
+  "connections": {
+    "Court Hearing Reminder Webhook": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp Reminder": {
+      "main": [
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Backup Webhook": {
+      "main": [
+        [
+          {
+            "node": "Upload to Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Backup Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cause List Notification Webhook": {
+      "main": [
+        [
+          {
+            "node": "Send Cause List Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Cause List Notification": {
+      "main": [
+        [
+          {
+            "node": "Cause List Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Trigger (6 AM)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Daily Cause List", 
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Daily Cause List": {
+      "main": [
+        [
+          {
+            "node": "Send Morning Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "1"
+}
