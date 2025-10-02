@@ -1,0 +1,740 @@
+{
+  "court_automation_complete": {
+    "name": "Complete Court Case Automation",
+    "active": true,
+    "nodes": [
+      {
+        "id": "court-webhook-trigger",
+        "name": "Court Update Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "court-update",
+          "responseMode": "responseNode",
+          "options": {
+            "rawBody": false
+          }
+        },
+        "position": [240, 300],
+        "webhookId": "court-update-webhook"
+      },
+      {
+        "id": "validate-court-data",
+        "name": "Validate Court Data",
+        "type": "n8n-nodes-base.function",
+        "parameters": {
+          "functionCode": "// Validate incoming court update data\nconst requiredFields = ['case_number', 'message', 'phone_number'];\nconst missingFields = requiredFields.filter(field => !$input.first().json[field]);\n\nif (missingFields.length > 0) {\n  throw new Error(`Missing required fields: ${missingFields.join(', ')}`);\n}\n\n// Format and enhance the data\nconst courtData = {\n  case_number: $input.first().json.case_number,\n  message: $input.first().json.message,\n  phone_number: $input.first().json.phone_number,\n  timestamp: new Date().toISOString(),\n  notification_type: $input.first().json.notification_type || 'general',\n  urgency: $input.first().json.urgency || 'normal',\n  court_name: $input.first().json.court_name || 'Unknown Court'\n};\n\nreturn { json: courtData };"
+        },
+        "position": [460, 300]
+      },
+      {
+        "id": "whatsapp-notification",
+        "name": "Send WhatsApp Notification",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "https://api.whatsapp.com/send",
+          "method": "POST",
+          "headers": {
+            "Authorization": "Bearer {{ $credentials.whatsappApi.token }}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "messaging_product": "whatsapp",
+            "to": "={{ $json.phone_number }}",
+            "type": "template",
+            "template": {
+              "name": "court_update",
+              "language": {
+                "code": "en"
+              },
+              "components": [
+                {
+                  "type": "body",
+                  "parameters": [
+                    {
+                      "type": "text",
+                      "text": "={{ $json.case_number }}"
+                    },
+                    {
+                      "type": "text", 
+                      "text": "={{ $json.message }}"
+                    },
+                    {
+                      "type": "text",
+                      "text": "={{ $json.court_name }}"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "position": [680, 200]
+      },
+      {
+        "id": "email-notification",
+        "name": "Send Email Notification",
+        "type": "n8n-nodes-base.emailSend",
+        "parameters": {
+          "fromEmail": "court-updates@casedrivebuddy.com",
+          "toEmail": "={{ $json.email || 'admin@casedrivebuddy.com' }}",
+          "subject": "Court Update: {{ $json.case_number }}",
+          "message": "Dear Sir/Madam,\\n\\nThis is to inform you about an update in case {{ $json.case_number }}:\\n\\n{{ $json.message }}\\n\\nCourt: {{ $json.court_name }}\\nTimestamp: {{ $json.timestamp }}\\n\\nRegards,\\nCase Drive Buddy Team",
+          "options": {
+            "appendAttribution": false
+          }
+        },
+        "position": [680, 400]
+      },
+      {
+        "id": "log-notification",
+        "name": "Log Notification to Database",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/notifications/log",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "case_number": "={{ $json.case_number }}",
+            "notification_type": "={{ $json.notification_type }}",
+            "message": "={{ $json.message }}",
+            "recipient": "={{ $json.phone_number }}",
+            "status": "sent",
+            "timestamp": "={{ $json.timestamp }}"
+          }
+        },
+        "position": [900, 300]
+      },
+      {
+        "id": "webhook-response",
+        "name": "Webhook Response",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "{\\n  \\\"status\\\": \\\"success\\\",\\n  \\\"case_number\\\": \\\"={{ $json.case_number }}\\\",\\n  \\\"notifications_sent\\\": {\\n    \\\"whatsapp\\\": true,\\n    \\\"email\\\": true\\n  },\\n  \\\"timestamp\\\": \\\"={{ $json.timestamp }}\\\"\\n}"
+        },
+        "position": [1120, 300]
+      }
+    ],
+    "connections": {
+      "Court Update Webhook": {
+        "main": [[{"node": "Validate Court Data", "type": "main", "index": 0}]]
+      },
+      "Validate Court Data": {
+        "main": [
+          [
+            {"node": "Send WhatsApp Notification", "type": "main", "index": 0},
+            {"node": "Send Email Notification", "type": "main", "index": 0}
+          ]
+        ]
+      },
+      "Send WhatsApp Notification": {
+        "main": [[{"node": "Log Notification to Database", "type": "main", "index": 0}]]
+      },
+      "Send Email Notification": {
+        "main": [[{"node": "Log Notification to Database", "type": "main", "index": 0}]]
+      },
+      "Log Notification to Database": {
+        "main": [[{"node": "Webhook Response", "type": "main", "index": 0}]]
+      }
+    },
+    "settings": {
+      "timezone": "Asia/Kolkata"
+    }
+  },
+  
+  "daily_automation_complete": {
+    "name": "Daily Court Automation Suite",
+    "active": true,
+    "nodes": [
+      {
+        "id": "daily-cron-trigger",
+        "name": "Daily 8 AM Trigger",
+        "type": "n8n-nodes-base.cron",
+        "parameters": {
+          "cronExpression": "0 8 * * 1-5"
+        },
+        "position": [240, 300]
+      },
+      {
+        "id": "fetch-pending-cases",
+        "name": "Fetch Pending Cases",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/court/cause-list/pending",
+          "method": "GET",
+          "headers": {
+            "Content-Type": "application/json"
+          }
+        },
+        "position": [460, 200]
+      },
+      {
+        "id": "fetch-todays-hearings",
+        "name": "Fetch Today's Hearings",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/court/cause-list/today",
+          "method": "GET",
+          "headers": {
+            "Content-Type": "application/json"
+          }
+        },
+        "position": [460, 400]
+      },
+      {
+        "id": "auto-update-cause-lists",
+        "name": "Auto Update Cause Lists",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/court/cause-list/auto-update",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "court_types": ["high_court", "district_court"],
+            "date_range": 3,
+            "force_update": false
+          }
+        },
+        "position": [680, 200]
+      },
+      {
+        "id": "generate-daily-summary",
+        "name": "Generate Daily Summary",
+        "type": "n8n-nodes-base.function",
+        "parameters": {
+          "functionCode": "// Generate comprehensive daily summary from all data sources\nconst pendingCases = $input.first().json;\nconst todaysHearings = $input.all()[1].json;\nconst updateResults = $input.all()[2].json;\n\nconst summary = {\n  date: new Date().toISOString().split('T')[0],\n  statistics: {\n    pending_cases: pendingCases?.length || 0,\n    todays_hearings: todaysHearings?.length || 0,\n    updates_processed: updateResults?.processed_count || 0,\n    status_changes: updateResults?.status_changes?.length || 0\n  },\n  urgent_hearings: todaysHearings?.filter(h => h.priority === 'high') || [],\n  status_changes: updateResults?.status_changes || [],\n  recommendations: []\n};\n\n// Generate recommendations\nif (summary.statistics.todays_hearings > 5) {\n  summary.recommendations.push('Heavy hearing schedule today - prioritize case preparation');\n}\n\nif (summary.statistics.status_changes > 0) {\n  summary.recommendations.push(`${summary.statistics.status_changes} cases have status updates - review immediately`);\n}\n\nif (summary.statistics.pending_cases > 50) {\n  summary.recommendations.push('High pending case load - consider prioritization review');\n}\n\nreturn { json: summary };"
+        },
+        "position": [900, 300]
+      },
+      {
+        "id": "send-whatsapp-summary",
+        "name": "Send WhatsApp Daily Summary",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "https://api.whatsapp.com/send",
+          "method": "POST",
+          "headers": {
+            "Authorization": "Bearer {{ $credentials.whatsappApi.token }}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "messaging_product": "whatsapp",
+            "to": "919876543210",
+            "type": "text",
+            "text": {
+              "body": "📊 *Daily Court Summary - {{ $json.date }}*\\n\\n📋 Pending Cases: {{ $json.statistics.pending_cases }}\\n⚖️ Today's Hearings: {{ $json.statistics.todays_hearings }}\\n🔄 Updates Processed: {{ $json.statistics.updates_processed }}\\n⚡ Status Changes: {{ $json.statistics.status_changes }}\\n\\n💡 *Recommendations:*\\n{{ $json.recommendations.join('\\n') }}\\n\\n_Case Drive Buddy Daily Report_"
+            }
+          }
+        },
+        "position": [1120, 200]
+      },
+      {
+        "id": "send-email-summary",
+        "name": "Send Email Daily Summary",
+        "type": "n8n-nodes-base.emailSend",
+        "parameters": {
+          "fromEmail": "daily-reports@casedrivebuddy.com",
+          "toEmail": "admin@casedrivebuddy.com",
+          "subject": "Daily Court Summary - {{ $json.date }}",
+          "message": "Daily Court Case Management Summary\\n\\nDate: {{ $json.date }}\\n\\nStatistics:\\n- Pending Cases: {{ $json.statistics.pending_cases }}\\n- Today's Hearings: {{ $json.statistics.todays_hearings }}\\n- Updates Processed: {{ $json.statistics.updates_processed }}\\n- Status Changes: {{ $json.statistics.status_changes }}\\n\\nUrgent Hearings: {{ $json.urgent_hearings.length }}\\n\\nRecommendations:\\n{{ $json.recommendations.join('\\n') }}\\n\\nGenerated by Case Drive Buddy Automation",
+          "options": {
+            "appendAttribution": false
+          }
+        },
+        "position": [1120, 400]
+      }
+    ],
+    "connections": {
+      "Daily 8 AM Trigger": {
+        "main": [
+          [
+            {"node": "Fetch Pending Cases", "type": "main", "index": 0},
+            {"node": "Fetch Today's Hearings", "type": "main", "index": 0},
+            {"node": "Auto Update Cause Lists", "type": "main", "index": 0}
+          ]
+        ]
+      },
+      "Fetch Pending Cases": {
+        "main": [[{"node": "Generate Daily Summary", "type": "main", "index": 0}]]
+      },
+      "Fetch Today's Hearings": {
+        "main": [[{"node": "Generate Daily Summary", "type": "main", "index": 0}]]
+      },
+      "Auto Update Cause Lists": {
+        "main": [[{"node": "Generate Daily Summary", "type": "main", "index": 0}]]
+      },
+      "Generate Daily Summary": {
+        "main": [
+          [
+            {"node": "Send WhatsApp Daily Summary", "type": "main", "index": 0},
+            {"node": "Send Email Daily Summary", "type": "main", "index": 0}
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "timezone": "Asia/Kolkata"
+    }
+  },
+
+  "document_backup_automation": {
+    "name": "Advanced Document Backup System",
+    "active": true,
+    "nodes": [
+      {
+        "id": "document-webhook-trigger",
+        "name": "Document Backup Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "document-backup",
+          "responseMode": "responseNode"
+        },
+        "position": [240, 300]
+      },
+      {
+        "id": "validate-document-data",
+        "name": "Validate Document Data",
+        "type": "n8n-nodes-base.function",
+        "parameters": {
+          "functionCode": "// Validate and process document backup request\nconst input = $input.first().json;\n\n// Required fields validation\nconst required = ['case_number', 'document_type', 'file_content'];\nconst missing = required.filter(field => !input[field]);\n\nif (missing.length > 0) {\n  throw new Error(`Missing required fields: ${missing.join(', ')}`);\n}\n\n// Generate metadata\nconst metadata = {\n  case_number: input.case_number,\n  document_type: input.document_type,\n  file_content: input.file_content,\n  file_name: `${input.case_number}_${input.document_type}_${new Date().toISOString().split('T')[0]}.pdf`,\n  folder_path: `Court Cases/${input.case_number}`,\n  backup_timestamp: new Date().toISOString(),\n  file_size: Buffer.byteLength(input.file_content, 'base64'),\n  checksum: require('crypto').createHash('md5').update(input.file_content).digest('hex')\n};\n\nreturn { json: metadata };"
+        },
+        "position": [460, 300]
+      },
+      {
+        "id": "create-drive-folder",
+        "name": "Create Drive Folder Structure",
+        "type": "n8n-nodes-base.googleDrive",
+        "parameters": {
+          "operation": "create",
+          "resource": "folder",
+          "name": "={{ $json.case_number }}",
+          "parents": {
+            "folderId": "{{ $credentials.googleDrive.courtCasesFolderId || 'root' }}"
+          }
+        },
+        "position": [680, 200]
+      },
+      {
+        "id": "upload-to-drive",
+        "name": "Upload Document to Drive",
+        "type": "n8n-nodes-base.googleDrive",
+        "parameters": {
+          "operation": "upload",
+          "name": "={{ $json.file_name }}",
+          "parents": {
+            "folderId": "={{ $json.id || $node['Create Drive Folder Structure'].json.id }}"
+          },
+          "fileContent": "={{ $json.file_content }}",
+          "options": {
+            "keepRevisionForever": true
+          }
+        },
+        "position": [680, 400]
+      },
+      {
+        "id": "generate-backup-report",
+        "name": "Generate Backup Report",
+        "type": "n8n-nodes-base.function",
+        "parameters": {
+          "functionCode": "// Generate comprehensive backup report\nconst uploadResult = $input.first().json;\nconst originalData = $node['Validate Document Data'].json;\n\nconst report = {\n  backup_id: uploadResult.id,\n  case_number: originalData.case_number,\n  document_type: originalData.document_type,\n  file_name: originalData.file_name,\n  drive_file_id: uploadResult.id,\n  drive_url: uploadResult.webViewLink,\n  download_url: uploadResult.webContentLink,\n  backup_timestamp: originalData.backup_timestamp,\n  file_size: originalData.file_size,\n  checksum: originalData.checksum,\n  status: 'success',\n  folder_id: uploadResult.parents[0]\n};\n\nreturn { json: report };"
+        },
+        "position": [900, 300]
+      },
+      {
+        "id": "log-backup-database",
+        "name": "Log Backup to Database",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/drive/log-backup",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "case_number": "={{ $json.case_number }}",
+            "document_type": "={{ $json.document_type }}",
+            "drive_file_id": "={{ $json.drive_file_id }}",
+            "backup_date": "={{ $json.backup_timestamp }}",
+            "file_size": "={{ $json.file_size }}",
+            "status": "success"
+          }
+        },
+        "position": [1120, 300]
+      },
+      {
+        "id": "send-backup-notification",
+        "name": "Send Backup Confirmation",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/notifications/backup-confirmation",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "case_number": "={{ $json.case_number }}",
+            "document_type": "={{ $json.document_type }}",
+            "backup_url": "={{ $json.drive_url }}",
+            "backup_timestamp": "={{ $json.backup_timestamp }}"
+          }
+        },
+        "position": [1340, 300]
+      },
+      {
+        "id": "backup-response",
+        "name": "Backup Response",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "{\\n  \\\"status\\\": \\\"success\\\",\\n  \\\"backup_id\\\": \\\"={{ $json.backup_id }}\\\",\\n  \\\"drive_url\\\": \\\"={{ $json.drive_url }}\\\",\\n  \\\"file_size\\\": \\\"={{ $json.file_size }}\\\",\\n  \\\"timestamp\\\": \\\"={{ $json.backup_timestamp }}\\\"\\n}"
+        },
+        "position": [1560, 300]
+      }
+    ],
+    "connections": {
+      "Document Backup Webhook": {
+        "main": [[{"node": "Validate Document Data", "type": "main", "index": 0}]]
+      },
+      "Validate Document Data": {
+        "main": [
+          [
+            {"node": "Create Drive Folder Structure", "type": "main", "index": 0},
+            {"node": "Upload Document to Drive", "type": "main", "index": 0}
+          ]
+        ]
+      },
+      "Create Drive Folder Structure": {
+        "main": [[{"node": "Upload Document to Drive", "type": "main", "index": 0}]]
+      },
+      "Upload Document to Drive": {
+        "main": [[{"node": "Generate Backup Report", "type": "main", "index": 0}]]
+      },
+      "Generate Backup Report": {
+        "main": [[{"node": "Log Backup to Database", "type": "main", "index": 0}]]
+      },
+      "Log Backup to Database": {
+        "main": [[{"node": "Send Backup Confirmation", "type": "main", "index": 0}]]
+      },
+      "Send Backup Confirmation": {
+        "main": [[{"node": "Backup Response", "type": "main", "index": 0}]]
+      }
+    },
+    "settings": {
+      "timezone": "Asia/Kolkata"
+    }
+  },
+
+  "calendar_integration_complete": {
+    "name": "Advanced Calendar Integration",
+    "active": true,
+    "nodes": [
+      {
+        "id": "calendar-webhook-trigger",
+        "name": "Calendar Event Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "calendar-event",
+          "responseMode": "responseNode"
+        },
+        "position": [240, 300]
+      },
+      {
+        "id": "validate-calendar-data",
+        "name": "Validate Calendar Data",
+        "type": "n8n-nodes-base.function",
+        "parameters": {
+          "functionCode": "// Validate and enhance calendar event data\nconst input = $input.first().json;\n\n// Required field validation\nconst required = ['case_number', 'hearing_datetime', 'court_name'];\nconst missing = required.filter(field => !input[field]);\n\nif (missing.length > 0) {\n  throw new Error(`Missing required fields: ${missing.join(', ')}`);\n}\n\n// Parse and validate datetime\nconst hearingDate = new Date(input.hearing_datetime);\nif (isNaN(hearingDate.getTime())) {\n  throw new Error('Invalid hearing_datetime format');\n}\n\n// Calculate reminder times\nconst oneDayBefore = new Date(hearingDate.getTime() - 24 * 60 * 60 * 1000);\nconst oneHourBefore = new Date(hearingDate.getTime() - 60 * 60 * 1000);\n\nconst eventData = {\n  case_number: input.case_number,\n  parties: input.parties || 'Not specified',\n  hearing_datetime: input.hearing_datetime,\n  court_name: input.court_name,\n  case_type: input.case_type || 'General',\n  judge: input.judge || 'Not assigned',\n  event_title: `Court Hearing: ${input.case_number}`,\n  event_description: `Case: ${input.case_number}\\nParties: ${input.parties || 'Not specified'}\\nCourt: ${input.court_name}\\nJudge: ${input.judge || 'Not assigned'}\\nType: ${input.case_type || 'General'}`,\n  reminder_24h: oneDayBefore.toISOString(),\n  reminder_1h: oneHourBefore.toISOString()\n};\n\nreturn { json: eventData };"
+        },
+        "position": [460, 300]
+      },
+      {
+        "id": "create-calendar-event",
+        "name": "Create Google Calendar Event",
+        "type": "n8n-nodes-base.googleCalendar",
+        "parameters": {
+          "operation": "create",
+          "calendarId": "primary",
+          "summary": "={{ $json.event_title }}",
+          "description": "={{ $json.event_description }}",
+          "start": {
+            "dateTime": "={{ $json.hearing_datetime }}",
+            "timeZone": "Asia/Kolkata"
+          },
+          "end": {
+            "dateTime": "={{ new Date(new Date($json.hearing_datetime).getTime() + 60 * 60 * 1000).toISOString() }}",
+            "timeZone": "Asia/Kolkata"
+          },
+          "reminders": {
+            "useDefault": false,
+            "overrides": [
+              {
+                "method": "email",
+                "minutes": 1440
+              },
+              {
+                "method": "popup",
+                "minutes": 60
+              },
+              {
+                "method": "sms",
+                "minutes": 1440
+              }
+            ]
+          },
+          "attendees": [
+            {
+              "email": "lawyer@casedrivebuddy.com",
+              "responseStatus": "needsAction"
+            }
+          ]
+        },
+        "position": [680, 300]
+      },
+      {
+        "id": "schedule-24h-reminder",
+        "name": "Schedule 24h Reminder",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/notifications/schedule-reminder",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "case_number": "={{ $json.case_number }}",
+            "reminder_type": "24_hour",
+            "scheduled_time": "={{ $json.reminder_24h }}",
+            "message": "Reminder: Court hearing for case {{ $json.case_number }} is scheduled for tomorrow at {{ new Date($json.hearing_datetime).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'}) }}",
+            "court_name": "={{ $json.court_name }}"
+          }
+        },
+        "position": [900, 200]
+      },
+      {
+        "id": "schedule-1h-reminder",
+        "name": "Schedule 1h Reminder",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/notifications/schedule-reminder",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "case_number": "={{ $json.case_number }}",
+            "reminder_type": "1_hour",
+            "scheduled_time": "={{ $json.reminder_1h }}",
+            "message": "Urgent: Court hearing for case {{ $json.case_number }} is in 1 hour at {{ $json.court_name }}",
+            "court_name": "={{ $json.court_name }}"
+          }
+        },
+        "position": [900, 400]
+      },
+      {
+        "id": "log-calendar-event",
+        "name": "Log Calendar Event",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/calendar/log-event",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "case_number": "={{ $json.case_number }}",
+            "calendar_event_id": "={{ $json.id }}",
+            "event_link": "={{ $json.htmlLink }}",
+            "hearing_datetime": "={{ $json.hearing_datetime }}",
+            "court_name": "={{ $json.court_name }}",
+            "created_at": "{{ new Date().toISOString() }}"
+          }
+        },
+        "position": [1120, 300]
+      },
+      {
+        "id": "calendar-response",
+        "name": "Calendar Response",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "{\\n  \\\"status\\\": \\\"success\\\",\\n  \\\"event_id\\\": \\\"={{ $json.id }}\\\",\\n  \\\"event_link\\\": \\\"={{ $json.htmlLink }}\\\",\\n  \\\"case_number\\\": \\\"={{ $json.case_number }}\\\",\\n  \\\"hearing_datetime\\\": \\\"={{ $json.hearing_datetime }}\\\",\\n  \\\"reminders_scheduled\\\": true\\n}"
+        },
+        "position": [1340, 300]
+      }
+    ],
+    "connections": {
+      "Calendar Event Webhook": {
+        "main": [[{"node": "Validate Calendar Data", "type": "main", "index": 0}]]
+      },
+      "Validate Calendar Data": {
+        "main": [[{"node": "Create Google Calendar Event", "type": "main", "index": 0}]]
+      },
+      "Create Google Calendar Event": {
+        "main": [
+          [
+            {"node": "Schedule 24h Reminder", "type": "main", "index": 0},
+            {"node": "Schedule 1h Reminder", "type": "main", "index": 0},
+            {"node": "Log Calendar Event", "type": "main", "index": 0}
+          ]
+        ]
+      },
+      "Log Calendar Event": {
+        "main": [[{"node": "Calendar Response", "type": "main", "index": 0}]]
+      }
+    },
+    "settings": {
+      "timezone": "Asia/Kolkata"
+    }
+  },
+
+  "monitoring_automation": {
+    "name": "Continuous Court Monitoring",
+    "active": true,
+    "nodes": [
+      {
+        "id": "monitoring-cron-trigger",
+        "name": "Every 4 Hours Monitor",
+        "type": "n8n-nodes-base.cron",
+        "parameters": {
+          "cronExpression": "0 */4 * * *"
+        },
+        "position": [240, 300]
+      },
+      {
+        "id": "check-system-health",
+        "name": "Check System Health",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/health",
+          "method": "GET"
+        },
+        "position": [460, 200]
+      },
+      {
+        "id": "auto-update-cause-lists",
+        "name": "Auto Update Cause Lists",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/court/cause-list/auto-update",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "court_types": ["high_court", "district_court"],
+            "date_range": 3,
+            "force_update": false
+          }
+        },
+        "position": [460, 400]
+      },
+      {
+        "id": "analyze-changes",
+        "name": "Analyze Status Changes",
+        "type": "n8n-nodes-base.function",
+        "parameters": {
+          "functionCode": "// Analyze cause list updates and status changes\nconst healthData = $input.all()[0].json;\nconst updateData = $input.all()[1].json;\n\nconst analysis = {\n  system_healthy: healthData.status === 'healthy',\n  updates_processed: updateData.processed_count || 0,\n  status_changes: updateData.status_changes || [],\n  new_cases: updateData.new_cases || [],\n  critical_changes: [],\n  alerts: []\n};\n\n// Identify critical changes\nanalysis.status_changes.forEach(change => {\n  if (change.new_status === 'dismissed' || change.new_status === 'disposed') {\n    analysis.critical_changes.push(change);\n  }\n  if (change.hearing_postponed) {\n    analysis.alerts.push(`Hearing postponed for case ${change.case_number}`);\n  }\n});\n\n// Generate system alerts\nif (!analysis.system_healthy) {\n  analysis.alerts.push('System health check failed - manual intervention required');\n}\n\nif (analysis.updates_processed === 0) {\n  analysis.alerts.push('No updates processed - check scraper connectivity');\n}\n\nif (analysis.critical_changes.length > 5) {\n  analysis.alerts.push(`High number of critical changes: ${analysis.critical_changes.length}`);\n}\n\nreturn { json: analysis };"
+        },
+        "position": [680, 300]
+      },
+      {
+        "id": "send-alerts",
+        "name": "Send Monitoring Alerts",
+        "type": "n8n-nodes-base.if",
+        "parameters": {
+          "conditions": {
+            "string": [
+              {
+                "value1": "={{ $json.alerts.length }}",
+                "operation": "larger",
+                "value2": "0"
+              }
+            ]
+          }
+        },
+        "position": [900, 300]
+      },
+      {
+        "id": "whatsapp-alert",
+        "name": "WhatsApp Alert",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "https://api.whatsapp.com/send",
+          "method": "POST",
+          "headers": {
+            "Authorization": "Bearer {{ $credentials.whatsappApi.token }}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "messaging_product": "whatsapp",
+            "to": "919876543210",
+            "type": "text",
+            "text": {
+              "body": "🚨 *Court Monitoring Alert*\\n\\n{{ $json.alerts.join('\\n') }}\\n\\n📊 *Summary:*\\n- Updates: {{ $json.updates_processed }}\\n- Status Changes: {{ $json.status_changes.length }}\\n- Critical Changes: {{ $json.critical_changes.length }}\\n\\n_Automated monitoring at {{ new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'}) }}_"
+            }
+          }
+        },
+        "position": [1120, 300]
+      },
+      {
+        "id": "log-monitoring-results",
+        "name": "Log Monitoring Results",
+        "type": "n8n-nodes-base.httpRequest",
+        "parameters": {
+          "url": "http://localhost:8000/api/monitoring/log-results",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "monitoring_timestamp": "{{ new Date().toISOString() }}",
+            "system_healthy": "={{ $json.system_healthy }}",
+            "updates_processed": "={{ $json.updates_processed }}",
+            "alerts_count": "={{ $json.alerts.length }}",
+            "critical_changes": "={{ $json.critical_changes.length }}",
+            "alerts": "={{ $json.alerts }}"
+          }
+        },
+        "position": [1340, 300]
+      }
+    ],
+    "connections": {
+      "Every 4 Hours Monitor": {
+        "main": [
+          [
+            {"node": "Check System Health", "type": "main", "index": 0},
+            {"node": "Auto Update Cause Lists", "type": "main", "index": 0}
+          ]
+        ]
+      },
+      "Check System Health": {
+        "main": [[{"node": "Analyze Status Changes", "type": "main", "index": 0}]]
+      },
+      "Auto Update Cause Lists": {
+        "main": [[{"node": "Analyze Status Changes", "type": "main", "index": 0}]]
+      },
+      "Analyze Status Changes": {
+        "main": [[{"node": "Send Monitoring Alerts", "type": "main", "index": 0}]]
+      },
+      "Send Monitoring Alerts": {
+        "main": [
+          [{"node": "WhatsApp Alert", "type": "main", "index": 0}],
+          [{"node": "Log Monitoring Results", "type": "main", "index": 0}]
+        ]
+      },
+      "WhatsApp Alert": {
+        "main": [[{"node": "Log Monitoring Results", "type": "main", "index": 0}]]
+      }
+    },
+    "settings": {
+      "timezone": "Asia/Kolkata"
+    }
+  }
+}
