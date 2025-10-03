@@ -300,26 +300,7 @@ class GoogleDriveService:
             
         except Exception as e:
             logger.error(f"Error uploading file: {str(e)}")
-            return None 
-        filename: str, 
-        content: bytes, 
-        content_type: str = None
-    ) -> bool:
-        """
-        Upload a file to Google Drive
-        """
-        try:
-            # TODO: Implement actual Google Drive upload
-            # 1. Create file metadata
-            # 2. Create MediaFileUpload from content
-            # 3. Upload using API: self.service.files().create()
-            
-            print(f"Mock: Uploading {filename} to {folder_path}")
-            return True
-            
-        except Exception as e:
-            print(f"Error uploading file: {str(e)}")
-            return False
+            return None
     
     async def download_file_content(self, file_id: str) -> Optional[str]:
         """
