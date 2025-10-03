@@ -25,7 +25,11 @@ const Navigation = () => {
           {/* Logo & Title */}
           <Link to="/" className="flex items-center space-x-3">
             <div className="bg-legal-gold p-2 rounded-lg">
-              <Scale className="h-6 w-6 text-legal-gold-foreground" />
+              <img 
+                src="/logo.png" 
+                alt="WizDrive Logo" 
+                className="h-6 w-6 object-contain"
+              />
             </div>
             <div>
               <h1 className="text-xl font-bold text-primary-foreground">
